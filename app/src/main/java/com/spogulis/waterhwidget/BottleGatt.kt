@@ -41,8 +41,22 @@ class BottleGatt(private val ctx: Context, private val mac: String) {
     private var descriptorDone = CompletableDeferred<Boolean>()
     private var writeDone = CompletableDeferred<Boolean>()
 
+    // Step-by-step log of the last session, shown in settings for diagnosis.
+    private val t0 = System.currentTimeMillis()
+    private val traceLines = mutableListOf<String>()
+    val trace: String get() = synchronized(traceLines) { traceLines.joinToString("\n") }
+
+    private fun log(msg: String) {
+        val t = System.currentTimeMillis() - t0
+        synchronized(traceLines) { if (traceLines.size < 80) traceLines += "%5.1fs %s".format(t / 1000.0, msg) }
+    }
+
+    private fun ByteArray.hex(max: Int = 48): String =
+        take(max).joinToString(" ") { "%02x".format(it) } + if (size > max) " …(${size}B)" else ""
+
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            log("state $newState status $status")
             if (newState == BluetoothProfile.STATE_CONNECTED) connected.complete(true)
             else {
                 connected.complete(false)
@@ -54,20 +68,24 @@ class BottleGatt(private val ctx: Context, private val mac: String) {
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            log("mtu $mtu status $status")
             mtuDone.complete(mtu)
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            log("services status $status: " + gatt.services.joinToString { it.uuid.toString().substring(4, 8) })
             servicesFound.complete(status == BluetoothGatt.GATT_SUCCESS)
         }
 
         override fun onDescriptorWrite(gatt: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+            log("cccd written status $status")
             descriptorDone.complete(status == BluetoothGatt.GATT_SUCCESS)
         }
 
         override fun onCharacteristicWrite(
             gatt: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int,
         ) {
+            log("write done status $status")
             writeDone.complete(status == BluetoothGatt.GATT_SUCCESS)
         }
 
@@ -75,14 +93,18 @@ class BottleGatt(private val ctx: Context, private val mac: String) {
         override fun onCharacteristicChanged(
             gatt: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray,
         ) {
+            log("<< ${c.uuid.toString().substring(4, 8)} ${value.hex()}")
             packets.trySend(value.copyOf())
         }
 
         // ...older versions only this one.
         @Deprecated("Deprecated in Java")
         override fun onCharacteristicChanged(gatt: BluetoothGatt, c: BluetoothGattCharacteristic) {
+            if (Build.VERSION.SDK_INT >= 33) return
             @Suppress("DEPRECATION")
-            if (Build.VERSION.SDK_INT < 33) packets.trySend(c.value?.copyOf() ?: return)
+            val v = c.value?.copyOf() ?: return
+            log("<< (old api) ${c.uuid.toString().substring(4, 8)} ${v.hex()}")
+            packets.trySend(v)
         }
     }
 
@@ -106,6 +128,8 @@ class BottleGatt(private val ctx: Context, private val mac: String) {
             throw BottleException("bad bottle address $mac")
         }
 
+        val version = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull()
+        log("app $version, Android ${Build.VERSION.SDK_INT}, connecting $mac")
         val gatt = device.connectGatt(ctx, false, callback, BluetoothDevice.TRANSPORT_LE)
             ?: throw BottleException("could not start a Bluetooth connection")
         try {
@@ -130,6 +154,7 @@ class BottleGatt(private val ctx: Context, private val mac: String) {
             // 1. bottle info (battery, clock, today counter)
             send(gatt, write, BottleProtocol.cmdBottleInfo())
             val info = awaitPacket(3_000) { BottleProtocol.parseInfo(it) }
+            log(if (info == null) "no bottle-info reply" else "info: $info")
             val now = LocalDateTime.now()
             val drift = info?.clock?.let { BottleProtocol.drift(it, now) } ?: Duration.ZERO
 
@@ -149,6 +174,7 @@ class BottleGatt(private val ctx: Context, private val mac: String) {
                 }
             }
             val raw = assembler.sips()
+            log("sips: available=$available started=${assembler.started} complete=${assembler.complete} records=${raw.size}")
             val sips = raw.map { BottleProtocol.correct(it, drift, now) }
 
             // 3. store, then ack exactly what was parsed
@@ -186,7 +212,7 @@ class BottleGatt(private val ctx: Context, private val mac: String) {
         descriptorDone = CompletableDeferred()
         val value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
         if (Build.VERSION.SDK_INT >= 33) {
-            gatt.writeDescriptor(cccd, value)
+            log("enable notify: code ${gatt.writeDescriptor(cccd, value)}")
         } else {
             @Suppress("DEPRECATION")
             cccd.value = value
@@ -202,8 +228,11 @@ class BottleGatt(private val ctx: Context, private val mac: String) {
     private suspend fun send(gatt: BluetoothGatt, c: BluetoothGattCharacteristic, bytes: ByteArray) {
         writeDone = CompletableDeferred()
         val type = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        log(">> ${bytes.hex()}")
         val started = if (Build.VERSION.SDK_INT >= 33) {
-            gatt.writeCharacteristic(c, bytes, type) == BluetoothGatt.GATT_SUCCESS
+            val code = gatt.writeCharacteristic(c, bytes, type)
+            if (code != BluetoothGatt.GATT_SUCCESS) log("write refused, code $code")
+            code == BluetoothGatt.GATT_SUCCESS
         } else {
             @Suppress("DEPRECATION")
             c.writeType = type

@@ -169,7 +169,10 @@ class ConfigActivity : Activity() {
     private val bottleResult: TextView get() = findViewById(R.id.txt_bottle_result)
 
     private fun showBottleResult() {
-        bottleResult.text = Config.bottleResult(this)?.let { getString(R.string.bottle_last, it) } ?: ""
+        val last = Config.bottleResult(this)?.let { getString(R.string.bottle_last, it) } ?: ""
+        val trace = Config.bottleTrace(this)
+        // The step log is selectable, so it can be copied into a message.
+        bottleResult.text = if (trace.isNullOrBlank()) last else "$last\n\n$trace"
     }
 
     /** True if granted already; otherwise asks (Android 12+ "Nearby devices"). */

@@ -89,6 +89,13 @@ object Config {
 
     fun bottleResult(ctx: Context): String? = prefs(ctx).getString("bottleResult", null)
 
+    /** Step-by-step log of the last bottle session (BottleGatt.trace), for diagnosis. */
+    fun saveBottleTrace(ctx: Context, trace: String) {
+        prefs(ctx).edit().putString("bottleTrace", trace.take(6000)).apply()
+    }
+
+    fun bottleTrace(ctx: Context): String? = prefs(ctx).getString("bottleTrace", null)
+
     // --- coffee quick-add buttons --------------------------------------------
 
     enum class Coffee(val key: String, val defaultMl: Int, val labelRes: Int) {

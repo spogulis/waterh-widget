@@ -35,6 +35,7 @@ told to delete them, and leave the phone only after the server answers 200.
 | Taps fail when away | phone not on LAN/WireGuard | connect; taps are never queued |
 | Goal differs from Garmin Connect | Garmin changed the goal rule | adjust `garmin_status()` on the server |
 | "bottle not reachable" | out of range, or the WaterH app holds the connection | normal when away; otherwise uninstall/force-stop WaterH |
+| "0 new sips" with no battery, or "⚠ bottle didn't answer" | connected and wrote, but no notification came back (cause still open, first seen 2026-12-13 on 1.8.0) | read the step log under **Read bottle now** (1.8.1+): `<<` lines are bottle replies, `>>` our writes; no `<<` at all means notifications never arrived |
 | "N waiting (…)" | server unreachable or refused the batch | sips stay on the phone and retry each run; check the message |
 | Sips missing | WaterH app read them first | only one reader may run |
 

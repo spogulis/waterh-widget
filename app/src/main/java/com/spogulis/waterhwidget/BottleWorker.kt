@@ -38,8 +38,9 @@ class BottleWorker(appContext: Context, params: WorkerParameters) :
 
         var counter: Pair<LocalDate, Int>? = null
         var uploadNote = ""
+        val session = BottleGatt(ctx, mac)
         val line = try {
-            val res = BottleGatt(ctx, mac).sync(
+            val res = session.sync(
                 persist = { sips, info ->
                     // Junk records (0 ml, impossible amounts) would make the server
                     // reject the whole batch forever; they still get acked away.
@@ -57,6 +58,7 @@ class BottleWorker(appContext: Context, params: WorkerParameters) :
             )
             buildString {
                 append("$time · ${res.sips} new sip${if (res.sips == 1) "" else "s"}")
+                if (res.info == null) append(" · ⚠ bottle didn't answer")
                 res.info?.batteryPct?.let { append(" · battery $it%") }
                 if (res.clockFixed) append(" · clock set")
                 append(uploadNote)
@@ -67,6 +69,7 @@ class BottleWorker(appContext: Context, params: WorkerParameters) :
         } catch (e: Exception) {
             "$time · ${e.javaClass.simpleName}: ${e.message}"
         }
+        Config.saveBottleTrace(ctx, session.trace)
         Config.saveBottleResult(ctx, line)
         WaterWidgetProvider.renderAll(ctx)
         Result.success()
