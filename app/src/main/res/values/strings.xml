@@ -40,5 +40,16 @@
     <string name="set_ok">✅ Coffee counter set to %1$d ml (water total untouched)</string>
     <string name="open_settings">Settings</string>
     <string name="waterh_not_found">WaterH app not found (%1$s) — syncing directly</string>
+    <string name="note_reading_bottle">Reading the bottle…</string>
+    <string name="label_bottle_section">Bottle over Bluetooth</string>
+    <string name="label_bottle_on">Read the bottle directly (replaces the WaterH app)</string>
+    <string name="bottle_hint">Uninstall the WaterH app or keep it force-stopped: whoever reads the bottle first takes the sips. Then switch the server to WATER_SOURCE=bottle (any time of day). The address is in nRF Connect (e.g. A4:C1:38:3A:4A:D7).</string>
+    <string name="label_bottle_mac">Bottle address</string>
+    <string name="hint_bottle_mac">A4:C1:38:3A:4A:D7</string>
+    <string name="bottle_now">Read bottle now</string>
+    <string name="bottle_reading">Reading the bottle… (up to 30 s)</string>
+    <string name="bottle_bad_mac">Enter the bottle address like A4:C1:38:3A:4A:D7</string>
+    <string name="bottle_need_permission">Allow \"Nearby devices\" so the app can talk to the bottle</string>
+    <string name="bottle_last">Last bottle read: %1$s</string>
     <string name="widget_description">Water intake vs. Garmin dynamic goal</string>
 </resources>

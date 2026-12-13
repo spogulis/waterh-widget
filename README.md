@@ -46,12 +46,18 @@ for running the app itself on a cover display.
 
 ## Build
 
-Needs JDK 17+ and the Android SDK (set `sdk.dir` in `local.properties`):
+Needs JDK 17+ and the Android SDK with platform 36 and build-tools 37 (set
+`sdk.dir` in `local.properties`). On the desktop both live in `~/android`;
+set `JAVA_HOME` to `~/android/jdk-21…` first:
 
 ```bash
-./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest :app:assembleDebug
 # → app/build/outputs/apk/debug/app-debug.apk
 ```
+
+Unit tests cover the bottle protocol (with real captured bytes) and the
+phone's queue of not-yet-uploaded sips. The Bluetooth session itself only runs
+on a phone.
 
 ## Install & set up
 
@@ -63,6 +69,29 @@ Needs JDK 17+ and the Android SDK (set `sdk.dir` in `local.properties`):
    and the `SYNC_KEY` from the server's `.env`. Hit **Test**, then **Save**.
 
 Settings can be changed anytime by opening the *WaterH Widget* app.
+
+## Reading the bottle directly (replaces the WaterH app)
+
+The app can talk to the bottle over Bluetooth itself, so the WaterH app is no
+longer needed (protocol: `docs/BLE_PROTOCOL.md` in waterh_to_garmin). Every
+15 minutes, and when you tap sync, it:
+
+1. connects to the bottle by its address (no scanning, no location permission),
+2. reads the stored sips and moves their times onto the phone clock (the
+   bottle's clock drifts; it's reset once it's more than a minute off),
+3. **saves them on the phone first**, then tells the bottle to delete them,
+4. uploads them to the server's `POST /bottle`; anything that fails to upload
+   waits on the phone and goes up next time,
+5. shows Garmin's total for today (water + coffee) on the bottle's screen.
+
+Set up: settings → *Bottle over Bluetooth* → enter the address (nRF Connect
+shows it, e.g. `A4:C1:38:3A:4A:D7`) → **Read bottle now** → allow *Nearby
+devices*. The result line under it says what happened.
+
+- **Uninstall the WaterH app** (or keep it force-stopped). Whoever reads the
+  bottle first takes the sips, and the other never sees them.
+- Switch the server to `WATER_SOURCE=bottle` any time: uninstall the WaterH app, run one
+  last `/sync`, then switch. On that day the server adds the bottle sips on top of the cloud's.
 
 ## How the dynamic goal is computed
 

@@ -51,9 +51,31 @@ object Api {
         }
     }
 
+    data class BottleUpload(val new: Int, val syncOk: Boolean?, val counterDiffMl: Int?)
+
+    /**
+     * Sends bottle sips (PendingSips.uploadBody). Returns only on HTTP 200,
+     * i.e. when the server has stored every one of them.
+     */
+    fun postBottle(server: Config.Server, body: String): BottleUpload {
+        val json = JSONObject(request("${server.baseUrl}/bottle?key=${enc(server.key)}", body))
+        if (json.has("error")) throw ApiException(json.getString("error"))
+        if (!json.has("new")) throw ApiException("unexpected /bottle reply")
+        val sync = json.optJSONObject("sync")
+        val counter = json.optJSONObject("counter")
+        return BottleUpload(
+            new = json.getInt("new"),
+            syncOk = sync?.optBoolean("ok"),
+            counterDiffMl = counter?.optInt("diff_ml"),
+        )
+    }
+
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
-    private fun get(url: String): String {
+    private fun get(url: String): String = request(url, null)
+
+    /** GET, or POST of a JSON [body]. Non-2xx replies throw unless they carry JSON. */
+    private fun request(url: String, body: String?): String {
         val parsed = try {
             URL(url)
         } catch (e: MalformedURLException) {
@@ -64,7 +86,14 @@ object Api {
             conn.connectTimeout = 10_000
             // /sync logs in to WaterH and writes to Garmin; give it time.
             conn.readTimeout = 60_000
-            conn.requestMethod = "GET"
+            if (body == null) {
+                conn.requestMethod = "GET"
+            } else {
+                conn.requestMethod = "POST"
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val body = stream?.bufferedReader()?.use { it.readText() } ?: ""

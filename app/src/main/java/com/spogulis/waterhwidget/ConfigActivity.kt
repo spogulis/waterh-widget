@@ -1,9 +1,14 @@
 package com.spogulis.waterhwidget
 
+import android.Manifest
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -39,6 +44,24 @@ class ConfigActivity : Activity() {
         openWaterh.isChecked = Config.openWaterhEnabled(this)
         pkgField.setText(Config.waterhPackage(this))
         delayField.setText(Config.syncDelaySec(this).toString())
+
+        val bottleOn = findViewById<CheckBox>(R.id.check_bottle)
+        val bottleMac = findViewById<EditText>(R.id.field_bottle_mac)
+        bottleOn.isChecked = Config.bottleEnabled(this)
+        bottleMac.setText(Config.bottleMac(this))
+        showBottleResult()
+        findViewById<Button>(R.id.btn_bottle_now).setOnClickListener {
+            val mac = bottleMac.text.toString().trim()
+            if (!BottleGatt.isValidMac(mac)) {
+                bottleResult.text = getString(R.string.bottle_bad_mac)
+                return@setOnClickListener
+            }
+            bottleOn.isChecked = true
+            Config.saveBottle(this, true, mac)
+            BottleWorker.schedule(this)
+            if (!ensureBluetoothPermission()) return@setOnClickListener
+            readBottleNow()
+        }
 
         val coffeeRows = listOf(
             Triple(Config.Coffee.BLACK, R.id.check_black, R.id.field_black_ml),
@@ -104,6 +127,14 @@ class ConfigActivity : Activity() {
                 return@setOnClickListener
             }
             urlField.setText(url)
+            val mac = bottleMac.text.toString().trim()
+            if (bottleOn.isChecked && !BottleGatt.isValidMac(mac)) {
+                result.text = getString(R.string.bottle_bad_mac)
+                return@setOnClickListener
+            }
+            Config.saveBottle(this, bottleOn.isChecked, mac)
+            BottleWorker.schedule(this)
+            if (bottleOn.isChecked) ensureBluetoothPermission()
             Config.saveServer(this, url, keyField.text.toString())
             Config.saveOpenWaterh(
                 this,
@@ -133,5 +164,51 @@ class ConfigActivity : Activity() {
                 finish()
             }
         }
+    }
+
+    private val bottleResult: TextView get() = findViewById(R.id.txt_bottle_result)
+
+    private fun showBottleResult() {
+        val last = Config.bottleResult(this)?.let { getString(R.string.bottle_last, it) } ?: ""
+        val trace = Config.bottleTrace(this)
+        // The step log is selectable, so it can be copied into a message.
+        bottleResult.text = if (trace.isNullOrBlank()) last else "$last\n\n$trace"
+    }
+
+    /** True if granted already; otherwise asks (Android 12+ "Nearby devices"). */
+    private fun ensureBluetoothPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < 31 ||
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        ) return true
+        bottleResult.text = getString(R.string.bottle_need_permission)
+        requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), REQ_BLUETOOTH)
+        return false
+    }
+
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, perms, results)
+        if (code != REQ_BLUETOOTH) return
+        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) readBottleNow()
+        else bottleResult.text = getString(R.string.bottle_need_permission)
+    }
+
+    /** Runs the worker once and shows its result line when it changes (up to ~40 s). */
+    private fun readBottleNow() {
+        val before = Config.bottleResult(this)
+        bottleResult.text = getString(R.string.bottle_reading)
+        BottleWorker.runNow(this)
+        val handler = Handler(Looper.getMainLooper())
+        var tries = 0
+        handler.postDelayed(object : Runnable {
+            override fun run() {
+                if (isFinishing) return
+                if (Config.bottleResult(this@ConfigActivity) != before || ++tries >= 20) showBottleResult()
+                else handler.postDelayed(this, 2_000)
+            }
+        }, 2_000)
+    }
+
+    companion object {
+        private const val REQ_BLUETOOTH = 41
     }
 }

@@ -34,7 +34,12 @@ class DashboardActivity : Activity() {
             }
         }
         findViewById<ImageButton>(R.id.btn_sync).setOnClickListener {
-            if (Config.openWaterhEnabled(this)) {
+            if (Config.bottleEnabled(this)) {
+                // The worker reads the bottle, uploads, and repaints the widgets.
+                render(getString(R.string.note_reading_bottle), animating = true)
+                BottleWorker.runNow(this)
+                findViewById<View>(R.id.txt_sub).postDelayed({ render(null) }, 30_000)
+            } else if (Config.openWaterhEnabled(this)) {
                 // Same detour as the widget: open WaterH, delayed server sync.
                 startActivity(Intent(this, SyncActivity::class.java))
             } else {
