@@ -43,8 +43,14 @@ class WaterWidgetProvider : AppWidgetProvider() {
                 WidgetUpdateWorker.enqueueOnce(ctx, sync = false)
             }
             ACTION_SYNC -> {
-                renderAll(ctx, note = ctx.getString(R.string.note_syncing), animating = true)
-                WidgetUpdateWorker.enqueueOnce(ctx, sync = true)
+                if (Config.bottleEnabled(ctx)) {
+                    // Bottle mode: read it now; the worker uploads, refreshes status and repaints.
+                    renderAll(ctx, note = ctx.getString(R.string.note_reading_bottle), animating = true)
+                    BottleWorker.runNow(ctx)
+                } else {
+                    renderAll(ctx, note = ctx.getString(R.string.note_syncing), animating = true)
+                    WidgetUpdateWorker.enqueueOnce(ctx, sync = true)
+                }
             }
             ACTION_ADD_BLACK, ACTION_ADD_WHITE, ACTION_ADD_CAPP -> {
                 val coffee = when (intent.action) {
@@ -166,9 +172,9 @@ class WaterWidgetProvider : AppWidgetProvider() {
             return views
         }
 
-        /** Sync taps either broadcast directly or detour through the WaterH app. */
+        /** Sync taps broadcast directly (bottle mode included) or detour through the WaterH app. */
         private fun syncIntent(ctx: Context): PendingIntent =
-            if (Config.openWaterhEnabled(ctx)) {
+            if (Config.openWaterhEnabled(ctx) && !Config.bottleEnabled(ctx)) {
                 PendingIntent.getActivity(
                     ctx, 2,
                     Intent(ctx, SyncActivity::class.java)

@@ -63,6 +63,32 @@ object Config {
             .apply()
     }
 
+    // --- bottle read directly over Bluetooth ----------------------------------
+
+    fun bottleEnabled(ctx: Context) = prefs(ctx).getBoolean("bottleOn", false)
+    fun bottleMac(ctx: Context): String = prefs(ctx).getString("bottleMac", "")!!.trim()
+
+    fun saveBottle(ctx: Context, enabled: Boolean, mac: String) {
+        prefs(ctx).edit()
+            .putBoolean("bottleOn", enabled)
+            .putString("bottleMac", mac.trim().uppercase())
+            .apply()
+    }
+
+    /** Sips taken off the bottle but not yet stored by the server (JSON, see PendingSips). */
+    fun pendingSips(ctx: Context): String? = prefs(ctx).getString("pendingSips", null)
+
+    /** commit(), not apply(): the bottle deletes the sips right after this returns. */
+    fun savePendingSips(ctx: Context, json: String) {
+        check(prefs(ctx).edit().putString("pendingSips", json).commit()) { "could not save sips" }
+    }
+
+    fun saveBottleResult(ctx: Context, line: String) {
+        prefs(ctx).edit().putString("bottleResult", line.take(160)).apply()
+    }
+
+    fun bottleResult(ctx: Context): String? = prefs(ctx).getString("bottleResult", null)
+
     // --- coffee quick-add buttons --------------------------------------------
 
     enum class Coffee(val key: String, val defaultMl: Int, val labelRes: Int) {
