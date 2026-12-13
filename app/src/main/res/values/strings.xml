@@ -43,7 +43,7 @@
     <string name="note_reading_bottle">Reading the bottle…</string>
     <string name="label_bottle_section">Bottle over Bluetooth</string>
     <string name="label_bottle_on">Read the bottle directly (replaces the WaterH app)</string>
-    <string name="bottle_hint">Uninstall the WaterH app or keep it force-stopped: whoever reads the bottle first takes the sips. Switch the server to WATER_SOURCE=bottle at midnight. The address is in nRF Connect (e.g. A4:C1:38:3A:4A:D7).</string>
+    <string name="bottle_hint">Uninstall the WaterH app or keep it force-stopped: whoever reads the bottle first takes the sips. Then switch the server to WATER_SOURCE=bottle (any time of day). The address is in nRF Connect (e.g. A4:C1:38:3A:4A:D7).</string>
     <string name="label_bottle_mac">Bottle address</string>
     <string name="hint_bottle_mac">A4:C1:38:3A:4A:D7</string>
     <string name="bottle_now">Read bottle now</string>

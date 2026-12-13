@@ -152,9 +152,17 @@ class BottleGatt(private val ctx: Context, private val mac: String) {
             enableNotifications(gatt, notify)
 
             // 1. bottle info (battery, clock, today counter)
-            send(gatt, write, BottleProtocol.cmdBottleInfo())
-            val info = awaitPacket(3_000) { BottleProtocol.parseInfo(it) }
-            log(if (info == null) "no bottle-info reply" else "info: $info")
+            // The bottle ignores a command sent right as notifications go on (seen
+            // 2026-12-13: first GT ff unanswered, every later command answered).
+            delay(500)
+            var info: BottleProtocol.Info? = null
+            for (attempt in 1..2) {
+                send(gatt, write, BottleProtocol.cmdBottleInfo())
+                info = awaitPacket(2_000) { BottleProtocol.parseInfo(it) }
+                if (info != null) break
+                log("no bottle-info reply (try $attempt)")
+            }
+            if (info != null) log("info: $info")
             val now = LocalDateTime.now()
             val drift = info?.clock?.let { BottleProtocol.drift(it, now) } ?: Duration.ZERO
 

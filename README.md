@@ -90,8 +90,8 @@ devices*. The result line under it says what happened.
 
 - **Uninstall the WaterH app** (or keep it force-stopped). Whoever reads the
   bottle first takes the sips, and the other never sees them.
-- Switch the server to `WATER_SOURCE=bottle` **at midnight**, or the day gets
-  counted from both sources.
+- Switch the server to `WATER_SOURCE=bottle` any time: uninstall the WaterH app, run one
+  last `/sync`, then switch. On that day the server adds the bottle sips on top of the cloud's.
 
 ## How the dynamic goal is computed
 
