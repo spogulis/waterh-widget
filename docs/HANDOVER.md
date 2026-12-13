@@ -41,6 +41,10 @@ told to delete them, and leave the phone only after the server answers 200.
 
 ## Decisions
 
+- **2026-12-13** The phone no longer sends the bottle's today counter (tag 04) with uploads. After every read it
+  writes Garmin's total (cloud + coffee) onto that counter for the display, so comparing it with the bottle sips
+  only produced false "differs by N ml" warnings. The server still accepts `bottle_today` if sent.
+
 - **2026-12-13** Read the bottle directly over BLE instead of relying on the WaterH app. Connect by address (no
   scan, so only `BLUETOOTH_CONNECT`); WorkManager every 15 min (its minimum, no foreground service). Sips are saved
   on the phone before the bottle ack, uploaded to `POST /bottle`, and the bottle clock is reset when off by >60 s.

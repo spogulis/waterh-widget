@@ -12,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
@@ -36,20 +35,18 @@ class BottleWorker(appContext: Context, params: WorkerParameters) :
         val server = Config.loadServer(ctx)
         val time = LocalTime.now().format(HHMM)
 
-        var counter: Pair<LocalDate, Int>? = null
         var uploadNote = ""
         val session = BottleGatt(ctx, mac)
         val line = try {
             val res = session.sync(
-                persist = { sips, info ->
+                persist = { sips, _ ->
                     // Junk records (0 ml, impossible amounts) would make the server
                     // reject the whole batch forever; they still get acked away.
                     val keep = sips.filter { it.ml in 1..MAX_SIP_ML }
                     Config.savePendingSips(ctx, PendingSips.add(Config.pendingSips(ctx), keep))
-                    info?.todayMl?.let { counter = LocalDate.now() to it }
                 },
                 afterAck = {
-                    uploadNote = upload(ctx, server, counter)
+                    uploadNote = upload(ctx, server)
                     // Show Garmin's total (bottle + coffee) on the bottle's screen.
                     if (server != null) runCatching { Api.fetchStatus(server) }.getOrNull()
                         ?.also { Config.saveStatus(ctx, it) }?.intakeMl
@@ -65,7 +62,7 @@ class BottleWorker(appContext: Context, params: WorkerParameters) :
             }
         } catch (e: BottleGatt.BottleException) {
             // Not reachable is normal (bottle elsewhere); still try to upload leftovers.
-            "$time · ${e.message}" + upload(ctx, server, null)
+            "$time · ${e.message}" + upload(ctx, server)
         } catch (e: Exception) {
             "$time · ${e.javaClass.simpleName}: ${e.message}"
         }
@@ -76,17 +73,18 @@ class BottleWorker(appContext: Context, params: WorkerParameters) :
     }
 
     /** Uploads every pending sip; returns a short note for the result line. */
-    private fun upload(ctx: Context, server: Config.Server?, counter: Pair<LocalDate, Int>?): String {
+    // No bottle_today counter: after each read we write Garmin's total (cloud + coffee)
+    // onto the bottle's counter, so it never matches the bottle sips alone.
+    private fun upload(ctx: Context, server: Config.Server?): String {
         val pending = PendingSips.decode(Config.pendingSips(ctx))
-        if (pending.isEmpty() && counter == null) return ""
+        if (pending.isEmpty()) return ""
         if (server == null) return " · ${pending.size} waiting (no server set)"
         return try {
-            val r = Api.postBottle(server, PendingSips.uploadBody(pending, counter?.first, counter?.second))
+            val r = Api.postBottle(server, PendingSips.uploadBody(pending, null, null))
             Config.savePendingSips(ctx, PendingSips.remove(Config.pendingSips(ctx), pending))
             buildString {
                 append(" · uploaded")
                 if (r.syncOk == false) append(", Garmin sync failed")
-                if (r.counterDiffMl != null && r.counterDiffMl != 0) append(" · bottle counter differs by ${r.counterDiffMl} ml")
             }
         } catch (e: Exception) {
             " · ${pending.size} waiting (${e.message ?: e.javaClass.simpleName})"
