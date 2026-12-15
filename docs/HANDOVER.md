@@ -38,8 +38,15 @@ told to delete them, and leave the phone only after the server answers 200.
 | "0 new sips" with no battery, or "⚠ bottle didn't answer" | connected and wrote, but no notification came back (cause still open, first seen 2026-12-13 on 1.8.0) | read the step log under **Read bottle now** (1.8.1+): `<<` lines are bottle replies, `>>` our writes; no `<<` at all means notifications never arrived |
 | "N waiting (…)" | server unreachable or refused the batch | sips stay on the phone and retry each run; check the message |
 | Sips missing | WaterH app read them first | only one reader may run |
+| Bottle % uses an old goal | bottle reported no reminder schedule (tag 26), so the goal was not written | step log shows "goal not set: reminder schedule unknown"; next read retries |
+| Reminders changed after a goal update | the set-goal write carries the reminder back; parse of tag 26 is wrong for this firmware | check `info:` and the `>> 50 54 00 14` line in the step log |
 
 ## Decisions
+
+- **2026-12-15** The bottle's daily goal follows Garmin's dynamic goal (`goal_ml`, base + sweat loss). The bottle
+  has no goal-only command, so after each read the phone sends clock + goal + reminder (`50 54 00 14 …`) with the
+  reminder bytes it just read, only when the goal differs (the write blinks the LED). Skipped if the reminder is
+  unknown, so a write never wipes the reminder settings. 1.9.0.
 
 - **2026-12-13** The phone no longer sends the bottle's today counter (tag 04) with uploads. After every read it
   writes Garmin's total (cloud + coffee) onto that counter for the display, so comparing it with the bottle sips

@@ -47,9 +47,10 @@ class BottleWorker(appContext: Context, params: WorkerParameters) :
                 },
                 afterAck = {
                     uploadNote = upload(ctx, server)
-                    // Show Garmin's total (bottle + coffee) on the bottle's screen.
+                    // Garmin's total (bottle + coffee) and dynamic goal for the bottle's screen.
                     if (server != null) runCatching { Api.fetchStatus(server) }.getOrNull()
-                        ?.also { Config.saveStatus(ctx, it) }?.intakeMl
+                        ?.also { Config.saveStatus(ctx, it) }
+                        ?.let { BottleGatt.Display(it.intakeMl, it.goalMl) }
                     else null
                 },
             )
@@ -58,6 +59,7 @@ class BottleWorker(appContext: Context, params: WorkerParameters) :
                 if (res.info == null) append(" · ⚠ bottle didn't answer")
                 res.info?.batteryPct?.let { append(" · battery $it%") }
                 if (res.clockFixed) append(" · clock set")
+                res.goalSet?.let { append(" · goal $it ml") }
                 append(uploadNote)
             }
         } catch (e: BottleGatt.BottleException) {

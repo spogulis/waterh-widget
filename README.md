@@ -95,10 +95,19 @@ devices*. The result line under it says what happened.
 
 ## How the dynamic goal is computed
 
-Garmin's hydration API reports the base daily goal (`goalInML`) and the
-estimated sweat loss (`sweatLossInML`) separately; the effective auto-increased
-goal shown in Garmin Connect is their sum. The server's `/status` endpoint
-returns both plus the computed `goal_ml`, which is what the widget displays.
-Verify once against the Garmin Connect app after a sweaty workout — if your
-Connect goal ever differs, the composition rule changed on Garmin's side and
-`garmin_status()` in `waterh_to_garmin.py` is the place to adjust.
+Garmin's hydration API reports the goal (`goalInML`) and the estimated sweat
+loss (`sweatLossInML`). `goalInML` already includes the automatic sweat-loss
+increase after activities, so it is used as-is; adding the sweat loss on top
+would count it twice. The server's `/status` endpoint returns `goal_ml`
+(= `goalInML`), `sweat_loss_ml` (display only, the "+550 sweat" text) and
+`goal_base_ml` (= goal − sweat). If your Garmin Connect goal ever differs from
+the widget's, Garmin changed the rule and `garmin_status()` in
+`waterh_to_garmin.py` is the place to adjust.
+
+The bottle gets the same goal. After each read, when Garmin's `goal_ml`
+differs from the goal stored on the bottle, the phone writes it with the
+clock + goal + reminder command, sending back the reminder schedule it just
+read so your reminder settings stay as they are. Then it writes today's total,
+so the % on the bottle's screen matches Garmin. If the bottle didn't report
+its reminder schedule, the goal is left alone (writing it would reset the
+reminders); the settings log then shows "goal not set: reminder schedule unknown".
