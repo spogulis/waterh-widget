@@ -30,7 +30,11 @@ object BottleProtocol {
     private const val TAG_GOAL = 0x05
     private const val TAG_SIPS = 0x06
     private const val TAG_CHARGING = 0x17
+    private const val TAG_REMINDER = 0x26
     private const val TAG_INFO = 0xff
+
+    /** Garmin goals outside this are treated as bad data and not sent to the bottle. */
+    private val PLAUSIBLE_GOAL = 500..10_000
 
     const val RECORD_SIZE = 13
     /** A bottle clock earlier than this has been reset (flat battery restarts it at 2000). */
@@ -44,6 +48,8 @@ object BottleProtocol {
         val todayMl: Int?,
         val goalMl: Int?,
         val charging: Boolean,
+        /** Raw 6-byte reminder schedule (tag 26), echoed back unchanged when the goal is set. */
+        val reminder: ByteArray? = null,
     )
 
     // --- commands -------------------------------------------------------------
@@ -57,13 +63,33 @@ object BottleProtocol {
     /** Today's total for the bottle's screen (it shows the % of its goal). */
     fun cmdDisplayToday(ml: Int): ByteArray = frame(PT, tlv(TAG_TODAY, u16(ml)))
 
-    fun cmdSetClock(t: LocalDateTime): ByteArray = frame(
-        PT,
-        tlv(TAG_CLOCK, byteArrayOf(
-            (t.year - 2000).toByte(), t.monthValue.toByte(), t.dayOfMonth.toByte(),
-            t.hour.toByte(), t.minute.toByte(), t.second.toByte(),
-        )),
-    )
+    fun cmdSetClock(t: LocalDateTime): ByteArray = frame(PT, clockTlv(t))
+
+    /**
+     * Sets goal, clock and reminder in one write: the bottle has no goal-only
+     * command. Pass the [reminder] read from bottle info so the reminder
+     * settings stay as they are.
+     */
+    fun cmdSetClockGoal(t: LocalDateTime, goalMl: Int, reminder: ByteArray): ByteArray {
+        require(reminder.size == 6) { "reminder must be 6 bytes, got ${reminder.size}" }
+        return frame(PT, tlv(TAG_GOAL, u16(goalMl)) + clockTlv(t) + tlv(TAG_REMINDER, reminder))
+    }
+
+    /**
+     * The goal to write so the bottle's % matches Garmin's dynamic goal, or null
+     * to leave it: already equal, no usable Garmin goal, or the reminder is
+     * unknown (writing without it would overwrite the reminder settings).
+     */
+    fun goalToSet(info: Info?, garminGoalMl: Int): Int? {
+        if (info?.reminder == null) return null
+        if (garminGoalMl !in PLAUSIBLE_GOAL) return null
+        return garminGoalMl.takeIf { it != info.goalMl }
+    }
+
+    private fun clockTlv(t: LocalDateTime): ByteArray = tlv(TAG_CLOCK, byteArrayOf(
+        (t.year - 2000).toByte(), t.monthValue.toByte(), t.dayOfMonth.toByte(),
+        t.hour.toByte(), t.minute.toByte(), t.second.toByte(),
+    ))
 
     // --- replies --------------------------------------------------------------
 
@@ -79,6 +105,7 @@ object BottleProtocol {
             todayMl = tags[TAG_TODAY]?.let { readU16(it, 0) },
             goalMl = tags[TAG_GOAL]?.let { readU16(it, 0) },
             charging = (tags[TAG_CHARGING]?.firstOrNull()?.toInt() ?: 0) != 0,
+            reminder = tags[TAG_REMINDER]?.takeIf { it.size == 6 },
         )
     }
 

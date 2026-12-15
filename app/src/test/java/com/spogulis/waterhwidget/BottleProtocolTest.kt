@@ -50,6 +50,27 @@ class BottleProtocolTest {
         assertEquals(753, info.todayMl)
         assertEquals(1950, info.goalMl)
         assertFalse(info.charging)
+        assertArrayEquals(hex("00 09 00 0c 00 3c"), info.reminder)
+    }
+
+    @Test fun setClockGoalEchoesTheReminder() {
+        // docs: 50 54 00 14 03 05 {goal} 07 03 {time} 07 26 {reminder}; 2500 ml = 09 c4
+        assertArrayEquals(
+            hex("50 54 00 14 03 05 09 c4 07 03 1a 0c 0d 0c 1f 06 07 26 00 09 00 0c 00 3c"),
+            BottleProtocol.cmdSetClockGoal(
+                LocalDateTime.of(2026, 12, 13, 12, 31, 6), 2500, hex("00 09 00 0c 00 3c"),
+            ),
+        )
+    }
+
+    @Test fun goalIsSetOnlyWhenItChangedAndRemindersAreKnown() {
+        val info = BottleProtocol.parseInfo(infoReply)!!   // goal 1950
+        assertEquals(2450, BottleProtocol.goalToSet(info, 2450))
+        assertNull(BottleProtocol.goalToSet(info, 1950))            // already right
+        assertNull(BottleProtocol.goalToSet(info, 0))               // no Garmin goal
+        assertNull(BottleProtocol.goalToSet(info, 20_000))          // implausible
+        assertNull(BottleProtocol.goalToSet(info.copy(reminder = null), 2450))  // would wipe reminders
+        assertNull(BottleProtocol.goalToSet(null, 2450))            // bottle didn't answer
     }
 
     @Test fun nonInfoPacketIsNotBottleInfo() {

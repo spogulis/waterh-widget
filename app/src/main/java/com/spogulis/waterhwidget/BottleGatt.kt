@@ -25,14 +25,24 @@ import java.time.LocalDateTime
  *
  * connect → bottle info → fix the clock if it drifted → read sips →
  * [persist] (must store them durably) → ack (the bottle deletes them) →
- * [afterAck] (upload; returns the total to show on the bottle) → disconnect.
+ * [afterAck] (upload; returns Garmin's total and goal) → set the bottle's goal
+ * if it differs → show the total on the bottle → disconnect.
  * The ack is sent only after [persist] returned, so sips are never lost.
  */
 class BottleGatt(private val ctx: Context, private val mac: String) {
 
     class BottleException(message: String) : Exception(message)
 
-    data class Result(val info: BottleProtocol.Info?, val sips: Int, val clockFixed: Boolean)
+    data class Result(
+        val info: BottleProtocol.Info?,
+        val sips: Int,
+        val clockFixed: Boolean,
+        /** Goal written to the bottle this session, or null if left unchanged. */
+        val goalSet: Int? = null,
+    )
+
+    /** What [sync]'s afterAck hands back: Garmin's today total and dynamic goal. */
+    data class Display(val todayMl: Int, val goalMl: Int)
 
     private val packets = Channel<ByteArray>(Channel.UNLIMITED)
     private var connected = CompletableDeferred<Boolean>()
@@ -116,7 +126,7 @@ class BottleGatt(private val ctx: Context, private val mac: String) {
     @SuppressLint("MissingPermission")   // checked in hasPermission()
     suspend fun sync(
         persist: (List<BottleProtocol.Sip>, BottleProtocol.Info?) -> Unit,
-        afterAck: suspend () -> Int?,
+        afterAck: suspend () -> Display?,
     ): Result {
         if (!hasPermission()) throw BottleException("Bluetooth permission not granted")
         val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
@@ -199,13 +209,24 @@ class BottleGatt(private val ctx: Context, private val mac: String) {
                 delay(300)
             }
 
-            // 5. upload while still connected, then show Garmin's total on the bottle
-            val showMl = afterAck()
-            if (showMl != null && showMl in 0..0xffff) {
-                send(gatt, write, BottleProtocol.cmdDisplayToday(showMl))
+            // 5. upload while still connected, then give the bottle Garmin's dynamic
+            //    goal (base + sweat loss) and today's total, so its % matches Garmin.
+            //    Goal first: the set-goal write also carries clock and reminder.
+            val show = afterAck()
+            val goalSet = show?.let { BottleProtocol.goalToSet(info, it.goalMl) }
+            if (goalSet != null) {
+                log("goal ${info?.goalMl} -> $goalSet")
+                send(gatt, write, BottleProtocol.cmdSetClockGoal(LocalDateTime.now(), goalSet, info!!.reminder!!))
+                awaitPacket(1_500) { p -> p.takeIf { it.size >= 2 && it[0] == 0x52.toByte() && it[1] == 0x50.toByte() } }
+                    ?.let { log("set-goal reply ${it.hex()}") } ?: log("no set-goal reply")
+            } else if (show != null && info?.reminder == null) {
+                log("goal not set: reminder schedule unknown")
+            }
+            if (show != null && show.todayMl in 0..0xffff) {
+                send(gatt, write, BottleProtocol.cmdDisplayToday(show.todayMl))
                 delay(300)
             }
-            return Result(info, raw.size, clockFixed)
+            return Result(info, raw.size, clockFixed, goalSet)
         } finally {
             gatt.disconnect()
             gatt.close()
