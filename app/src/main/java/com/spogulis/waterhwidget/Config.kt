@@ -117,6 +117,19 @@ object Config {
             .apply()
     }
 
+    // --- coffee taps waiting for a connection (JSON, see PendingCoffee) -------
+
+    private val coffeeLock = Any()
+
+    fun pendingCoffee(ctx: Context): String? = prefs(ctx).getString("pendingCoffee", null)
+
+    /** Read-modify-write of the queue under one lock: the widget adds while the worker removes. */
+    fun <T> editPendingCoffee(ctx: Context, f: (String?) -> Pair<String, T>): T = synchronized(coffeeLock) {
+        val (next, out) = f(pendingCoffee(ctx))
+        prefs(ctx).edit().putString("pendingCoffee", next).commit()
+        out
+    }
+
     // --- undo + today's coffee tally (all local-date keyed) ------------------
 
     data class LastAdd(val ml: Int, val label: String, val date: String)

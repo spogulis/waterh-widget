@@ -13,14 +13,31 @@ object Api {
     fun fetchStatus(server: Config.Server): Config.Status =
         parseStatus(get("${server.baseUrl}/status?key=${enc(server.key)}"))
 
-    /** Log a manual intake (coffee button); the server replies with fresh status. */
-    fun addIntake(server: Config.Server, ml: Int): Config.Status {
+    /**
+     * Log a manual intake (coffee button); the server replies with fresh status. Null: the add committed but no
+     * fresh status came with it (and fetching it failed) — added all the same, so never sent again.
+     */
+    fun addIntake(server: Config.Server, ml: Int): Config.Status? {
         val body = get("${server.baseUrl}/add?key=${enc(server.key)}&ml=$ml")
         val json = JSONObject(body)
+        if (json.has("error")) throw ApiException(json.getString("error"))
         // The add committed but the server couldn't read fresh status —
         // fetch it ourselves rather than reporting a false failure.
-        if (!json.has("intake_ml") && json.has("added_ml")) return fetchStatus(server)
+        if (!json.has("intake_ml") && json.has("added_ml")) {
+            return try { fetchStatus(server) } catch (e: Exception) { null }
+        }
         return parseStatus(body)
+    }
+
+    /**
+     * True when [e] means the request never reached the server (no route, refused, DNS, connect timeout), so
+     * sending it again can't log a coffee twice. A reply that timed out after sending may have been added.
+     */
+    fun neverSent(e: Throwable): Boolean = when (e) {
+        is java.net.ConnectException, is java.net.NoRouteToHostException, is java.net.UnknownHostException -> true
+        is java.net.SocketTimeoutException -> e.message?.contains("connect", ignoreCase = true) == true
+        is ApiException -> true // the server answered with an error: nothing was added
+        else -> false
     }
 
     /** Admin fix: overwrite today's coffee ledger on the server (no Garmin write). */

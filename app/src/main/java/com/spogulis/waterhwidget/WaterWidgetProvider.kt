@@ -68,6 +68,13 @@ class WaterWidgetProvider : AppWidgetProvider() {
                 WidgetUpdateWorker.enqueueAdd(ctx, ml, label)
             }
             ACTION_UNDO -> {
+                // A coffee still waiting for the connection: just forget it.
+                val today = LocalDate.now().toString()
+                val gone = Config.editPendingCoffee(ctx) { PendingCoffee.dropLast(it, today) }
+                if (gone != null) {
+                    renderAll(ctx, note = ctx.getString(R.string.note_removed_waiting, gone.ml, gone.label))
+                    return
+                }
                 val last = Config.loadLastAdd(ctx) ?: return
                 renderAll(
                     ctx,
@@ -161,9 +168,9 @@ class WaterWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            // Undo appears only while there is a same-day addition to revert.
+            // Undo appears only while there is a same-day addition to revert (sent or still waiting).
             val last = Config.loadLastAdd(ctx)
-            if (last != null && last.date == today) {
+            if ((last != null && last.date == today) || PendingCoffee.waitingMl(Config.pendingCoffee(ctx), today) > 0) {
                 views.setViewVisibility(R.id.btn_undo, View.VISIBLE)
                 views.setOnClickPendingIntent(R.id.btn_undo, broadcast(ctx, ACTION_UNDO, 6))
             } else {
