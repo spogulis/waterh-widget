@@ -34,6 +34,10 @@
     <string name="note_removing">Removing %1$d ml (%2$s)…</string>
     <string name="undo_last">Undo last coffee</string>
     <string name="coffee_tally">☕ %1$d ml</string>
+    <string name="coffee_waiting">☕ %1$d waiting for a connection: sent automatically</string>
+    <string name="coffee_dropped_old">☕ %1$d from an earlier day not sent (Garmin would count it today)</string>
+    <string name="coffee_unsure">Connection lost after sending %1$d ml of %2$s: check it was added (undo if twice)</string>
+    <string name="note_removed_waiting">Removed waiting %1$d ml of %2$s</string>
     <string name="label_manual_fix">Coffee added today (ml)</string>
     <string name="manual_fix_hint">Admin fix: sets the coffee counter only — does NOT change the Garmin water total.</string>
     <string name="set_now">Set</string>

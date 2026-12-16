@@ -19,8 +19,13 @@ Fenix applies after workouts), with one-tap manual sync.
   one tap logs a configurable amount (`GET /add?ml=…`) straight into Garmin.
   Each button can be disabled and its ml amount set in the app's settings.
   Requires the server's delta-based sync (v2+), which never absorbs manual
-  Garmin additions into the bottle total. Offline taps fail fast with an
-  error on the widget — re-tap when connected; taps are never queued.
+  Garmin additions into the bottle total. Offline (no signal, WireGuard
+  reconnecting) a tap is kept on the phone ("☕ 1 waiting for a connection")
+  and sent as soon as there is a network, retried with backoff. Only for the
+  day it was tapped: Garmin adds to today, so a coffee left from yesterday is
+  dropped (the widget says so). Undo on a waiting coffee just forgets it. If
+  the connection drops after a request was sent, it is not sent again (it may
+  have been added): the widget asks you to check.
 - Auto-refreshes every 30 minutes via WorkManager (network required; Doze may
   delay it — tap to force).
 - No credentials on the phone: only the server URL and the `SYNC_KEY`.

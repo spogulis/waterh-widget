@@ -28,10 +28,16 @@ class DashboardActivity : Activity() {
         wireCoffee(R.id.btn_white, Config.Coffee.WHITE)
         wireCoffee(R.id.btn_capp, Config.Coffee.CAPPUCCINO)
         findViewById<ImageButton>(R.id.btn_undo).setOnClickListener {
-            val last = Config.loadLastAdd(this) ?: return@setOnClickListener
-            runAction(getString(R.string.note_removing, last.ml, last.label)) { server ->
-                Api.addIntake(server, -last.ml).also { Config.clearLastAdd(this) }
+            // Same as the widget: a waiting coffee is just forgotten, a sent one undone (queued like a tap).
+            val gone = Config.editPendingCoffee(this) { PendingCoffee.dropLast(it, LocalDate.now().toString()) }
+            if (gone != null) {
+                WaterWidgetProvider.renderAll(this)
+                render(getString(R.string.note_removed_waiting, gone.ml, gone.label))
+                return@setOnClickListener
             }
+            val last = Config.loadLastAdd(this) ?: return@setOnClickListener
+            queued(getString(R.string.note_removing, last.ml, last.label))
+            WidgetUpdateWorker.enqueueAdd(this, -last.ml, last.label)
         }
         findViewById<ImageButton>(R.id.btn_sync).setOnClickListener {
             if (Config.bottleEnabled(this)) {
@@ -63,12 +69,17 @@ class DashboardActivity : Activity() {
         findViewById<ImageButton>(viewId).setOnClickListener {
             val ml = Config.coffeeMl(this, coffee)
             val label = getString(coffee.labelRes)
-            runAction(getString(R.string.note_adding, ml, label)) { server ->
-                Api.addIntake(server, ml).also {
-                    Config.saveLastAdd(this, ml, label, LocalDate.now().toString())
-                }
-            }
+            queued(getString(R.string.note_adding, ml, label))
+            WidgetUpdateWorker.enqueueAdd(this, ml, label)
         }
+    }
+
+    /** A coffee went to the queue: show the note, then whatever the send left (done, or waiting). */
+    private fun queued(note: String) {
+        render(note, animating = true)
+        val v = findViewById<View>(R.id.txt_sub)
+        v.postDelayed({ render(null) }, 4_000)
+        v.postDelayed({ render(null) }, 15_000)
     }
 
     /** Run a server call off the main thread, then repaint screen + widgets. */

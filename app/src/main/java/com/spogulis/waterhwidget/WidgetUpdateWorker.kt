@@ -1,6 +1,7 @@
 package com.spogulis.waterhwidget
 
 import android.content.Context
+import androidx.work.BackoffPolicy
 import androidx.work.CoroutineWorker
 import androidx.work.Constraints
 import androidx.work.Data
@@ -13,6 +14,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
 /** Fetches /status (optionally running /sync first) and repaints the widget. */
@@ -27,27 +29,16 @@ class WidgetUpdateWorker(appContext: Context, params: WorkerParameters) :
             WaterWidgetProvider.renderAll(ctx)
             return@withContext Result.success()
         }
+        // Coffee taps first (they wait in PendingCoffee until the server has them).
+        if (inputData.getBoolean(KEY_COFFEE, false) || PendingCoffee.decode(Config.pendingCoffee(ctx)).isNotEmpty()) {
+            val left = sendCoffee(ctx, server)
+            WaterWidgetProvider.renderAll(ctx)
+            if (left) return@withContext if (inputData.getBoolean(KEY_COFFEE, false)) Result.retry() else Result.success()
+            if (inputData.getBoolean(KEY_COFFEE, false)) return@withContext Result.success()
+        }
         try {
-            val addMl = inputData.getInt(KEY_ADD_ML, 0)
-            if (addMl != 0) {
-                // /add replies with fresh status, so no second round-trip.
-                val st = Api.addIntake(server, addMl)
-                Config.saveStatus(ctx, st)
-                val today = java.time.LocalDate.now().toString()
-                // saveStatus mirrors the server ledger; bump locally only when
-                // talking to a pre-ledger server that didn't report it.
-                if (st.manualTodayMl < 0) Config.bumpCoffeeToday(ctx, today, addMl)
-                if (addMl > 0) {
-                    Config.saveLastAdd(
-                        ctx, addMl, inputData.getString(KEY_ADD_LABEL) ?: "", today
-                    )
-                } else {
-                    Config.clearLastAdd(ctx)   // an undo consumed the last add
-                }
-            } else {
-                if (inputData.getBoolean(KEY_SYNC, false)) Api.runSync(server)
-                Config.saveStatus(ctx, Api.fetchStatus(server))
-            }
+            if (inputData.getBoolean(KEY_SYNC, false)) Api.runSync(server)
+            Config.saveStatus(ctx, Api.fetchStatus(server))
         } catch (e: Exception) {
             Config.saveError(ctx, e.message ?: e.javaClass.simpleName)
         }
@@ -57,8 +48,7 @@ class WidgetUpdateWorker(appContext: Context, params: WorkerParameters) :
 
     companion object {
         private const val KEY_SYNC = "sync"
-        private const val KEY_ADD_ML = "addMl"
-        private const val KEY_ADD_LABEL = "addLabel"
+        private const val KEY_COFFEE = "coffee"
         private const val PERIODIC_WORK = "waterh-refresh"
         private const val REFRESH_WORK = "waterh-refresh-now"
         // Separate names so a refresh tap can't cancel a pending delayed sync,
@@ -79,18 +69,65 @@ class WidgetUpdateWorker(appContext: Context, params: WorkerParameters) :
             )
         }
 
+        /**
+         * Keep a coffee (or an undo, negative ml) and send it once there is a network. It waits in PendingCoffee
+         * through WireGuard reconnects and dead spots, retried with backoff, but only for the day it was tapped:
+         * Garmin adds to today, so yesterday's coffee is dropped (the widget says so) rather than logged today.
+         */
         fun enqueueAdd(ctx: Context, ml: Int, label: String) {
-            // Deliberately no network constraint: offline, the attempt fails
-            // fast and the widget shows an error instead of the tap sitting
-            // in a queue for hours and logging a long-forgotten coffee later.
+            val item = PendingCoffee.Item(System.currentTimeMillis(), LocalDate.now().toString(), ml, label)
+            Config.editPendingCoffee(ctx) { PendingCoffee.add(it, item) to Unit }
+            sendSoon(ctx)
+        }
+
+        /** Send whatever coffee waits; chained after a running send so none is missed. */
+        fun sendSoon(ctx: Context) {
             val req = OneTimeWorkRequestBuilder<WidgetUpdateWorker>()
-                .setInputData(
-                    Data.Builder().putInt(KEY_ADD_ML, ml).putString(KEY_ADD_LABEL, label).build()
-                )
+                .setInputData(Data.Builder().putBoolean(KEY_COFFEE, true).build())
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
             WorkManager.getInstance(ctx).enqueueUniqueWork(
                 ADD_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, req
             )
+        }
+
+        /**
+         * Send today's waiting coffee, oldest first. True if some is still waiting (no connection yet).
+         * A reply lost after sending may already be added: that one is not sent again (the widget says to check).
+         */
+        // One sender at a time: a refresh and a coffee send must not both send the same tap.
+        private val sendLock = Any()
+
+        fun sendCoffee(ctx: Context, server: Config.Server): Boolean = synchronized(sendLock) {
+            val today = LocalDate.now().toString()
+            val (items, dropped) = Config.editPendingCoffee(ctx) { json ->
+                val (keep, n) = PendingCoffee.forToday(json, today)
+                PendingCoffee.encode(keep) to (keep to n)
+            }
+            var note: String? = if (dropped > 0) ctx.getString(R.string.coffee_dropped_old, dropped) else null
+            for (item in items) {
+                try {
+                    val st = Api.addIntake(server, item.ml)
+                    Config.editPendingCoffee(ctx) { PendingCoffee.remove(it, item.id) to Unit }
+                    if (st != null) Config.saveStatus(ctx, st)
+                    // saveStatus mirrors the server ledger; bump locally only when
+                    // talking to a pre-ledger server that didn't report it.
+                    if (st == null || st.manualTodayMl < 0) Config.bumpCoffeeToday(ctx, today, item.ml)
+                    if (item.ml > 0) Config.saveLastAdd(ctx, item.ml, item.label, today)
+                    else Config.clearLastAdd(ctx)   // an undo consumed the last add
+                } catch (e: Exception) {
+                    if (Api.neverSent(e)) {
+                        val n = PendingCoffee.decode(Config.pendingCoffee(ctx)).size
+                        Config.saveError(ctx, ctx.getString(R.string.coffee_waiting, n))
+                        return@synchronized true
+                    }
+                    Config.editPendingCoffee(ctx) { PendingCoffee.remove(it, item.id) to Unit }
+                    note = ctx.getString(R.string.coffee_unsure, item.ml, item.label)
+                }
+            }
+            if (note != null) Config.saveError(ctx, note)
+            false
         }
 
         fun schedulePeriodic(ctx: Context) {
