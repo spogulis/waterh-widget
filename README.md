@@ -27,7 +27,11 @@ Fenix applies after workouts), with one-tap manual sync.
   the connection drops after a request was sent, it is not sent again (it may
   have been added): the widget asks you to check.
 - Auto-refreshes every 30 minutes via WorkManager (network required; Doze may
-  delay it — tap to force).
+  delay it — tap to force). A refresh that fails on the network (Wi-Fi ↔
+  mobile + WireGuard switch) is retried after 30 s, 1, 2, 4 and 8 min while the
+  last numbers stay with "· reconnecting…"; the error shows only after those
+  retries, when the last numbers are over an hour old, or at once when the
+  server itself answers with an error.
 - No credentials on the phone: only the server URL and the `SYNC_KEY`.
 
 ## Requirements

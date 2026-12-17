@@ -175,6 +175,7 @@ object Config {
             .putInt("st_percent", s.percent)
             .putLong("st_fetched", s.fetchedAt)
             .remove("st_error")
+            .remove("st_reconnecting")
         // The server's manual ledger is the source of truth; the local tally
         // just mirrors it whenever the server reports one.
         if (s.manualTodayMl >= 0) {
@@ -198,8 +199,15 @@ object Config {
     }
 
     fun saveError(ctx: Context, message: String) {
-        prefs(ctx).edit().putString("st_error", message.take(120)).apply()
+        prefs(ctx).edit().putString("st_error", message.take(120)).remove("st_reconnecting").apply()
     }
+
+    /** A refresh failed on the network and is being retried: keep the last numbers, say "reconnecting". */
+    fun saveReconnecting(ctx: Context) {
+        prefs(ctx).edit().putBoolean("st_reconnecting", true).apply()
+    }
+
+    fun reconnecting(ctx: Context): Boolean = prefs(ctx).getBoolean("st_reconnecting", false)
 
     fun lastError(ctx: Context): String? = prefs(ctx).getString("st_error", null)
 }

@@ -143,7 +143,8 @@ class WaterWidgetProvider : AppWidgetProvider() {
                 views.setProgressBar(R.id.progress, 1, 0, animating)
                 views.setTextViewText(
                     R.id.txt_sub,
-                    note ?: err ?: ctx.getString(R.string.error_not_configured)
+                    note ?: err ?: (if (Config.reconnecting(ctx)) ctx.getString(R.string.connecting) else null)
+                        ?: ctx.getString(R.string.error_not_configured)
                 )
                 if (layoutId == R.layout.widget_large) {
                     views.setViewVisibility(R.id.progress_coffee, View.GONE)
@@ -208,6 +209,7 @@ class WaterWidgetProvider : AppWidgetProvider() {
             parts += SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(st.fetchedAt))
             var line = parts.joinToString(" · ")
             if (err != null) line = "⚠ $err"
+            else if (Config.reconnecting(ctx)) line += " · " + ctx.getString(R.string.reconnecting)
             return line
         }
 

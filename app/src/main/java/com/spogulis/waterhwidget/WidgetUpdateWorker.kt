@@ -36,14 +36,22 @@ class WidgetUpdateWorker(appContext: Context, params: WorkerParameters) :
             if (left) return@withContext if (inputData.getBoolean(KEY_COFFEE, false)) Result.retry() else Result.success()
             if (inputData.getBoolean(KEY_COFFEE, false)) return@withContext Result.success()
         }
-        try {
+        val result = try {
             if (inputData.getBoolean(KEY_SYNC, false)) Api.runSync(server)
             Config.saveStatus(ctx, Api.fetchStatus(server))
+            Result.success()
         } catch (e: Exception) {
-            Config.saveError(ctx, e.message ?: e.javaClass.simpleName)
+            // A network blip (Wi-Fi <-> mobile + WireGuard) is retried quietly; see RefreshPolicy.
+            val d = RefreshPolicy.onFailure(
+                RefreshPolicy.transient(e), runAttemptCount,
+                Config.loadStatus(ctx)?.fetchedAt ?: 0L, System.currentTimeMillis(),
+            )
+            if (d.showError) Config.saveError(ctx, e.message ?: e.javaClass.simpleName)
+            else Config.saveReconnecting(ctx)
+            if (d.retry) Result.retry() else Result.success()
         }
         WaterWidgetProvider.renderAll(ctx)
-        Result.success()
+        result
     }
 
     companion object {
@@ -63,6 +71,7 @@ class WidgetUpdateWorker(appContext: Context, params: WorkerParameters) :
                 .setConstraints(
                     Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
                 )
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RefreshPolicy.BACKOFF_SECONDS, TimeUnit.SECONDS)
                 .build()
             WorkManager.getInstance(ctx).enqueueUniqueWork(
                 if (sync) SYNC_WORK else REFRESH_WORK, ExistingWorkPolicy.REPLACE, req
@@ -135,6 +144,7 @@ class WidgetUpdateWorker(appContext: Context, params: WorkerParameters) :
                 .setConstraints(
                     Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
                 )
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RefreshPolicy.BACKOFF_SECONDS, TimeUnit.SECONDS)
                 .build()
             WorkManager.getInstance(ctx)
                 .enqueueUniquePeriodicWork(PERIODIC_WORK, ExistingPeriodicWorkPolicy.UPDATE, req)
